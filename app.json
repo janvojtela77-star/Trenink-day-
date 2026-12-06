@@ -1,11 +1,11 @@
 {
   "expo": {
     "name": "trenink-day",
-    "slug": "snack-58da344f-8ec6-44cb-aea0-46ee6062e7d7",
+    "slug": "trenink-day",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true
     },
@@ -20,6 +20,11 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "9de06567-c1e8-473e-b986-f8c86c6c7998"
+      }
     }
   }
 }
