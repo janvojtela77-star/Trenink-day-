@@ -7,398 +7,741 @@ import {
   TouchableOpacity,
   ScrollView,
   SafeAreaView,
+  Vibration,
   Alert,
+  StatusBar,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const STORAGE_KEY = '@trenink_day_data_v1';
+const KEY = '@trenink_v2';
+
+const INIT = {
+  days: [
+    {
+      id: 'd1',
+      name: 'Den A (Vrch)',
+      exs: [
+        {
+          id: 'e1',
+          name: 'Benchpress',
+          note: 'Lopatky u sebe',
+          sets: [
+            { id: 's1', w: 60, r: 10, ok: false },
+            { id: 's2', w: 70, r: 8, ok: false },
+          ],
+        },
+        {
+          id: 'e2',
+          name: 'Přítahy v předklonu',
+          note: 'Nadhmat',
+          sets: [{ id: 's3', w: 50, r: 10, ok: false }],
+        },
+      ],
+    },
+    {
+      id: 'd2',
+      name: 'Den B (Nohy)',
+      exs: [
+        {
+          id: 'e3',
+          name: 'Dřepy s osou',
+          note: 'Paty na zemi',
+          sets: [{ id: 's4', w: 70, r: 10, ok: false }],
+        },
+      ],
+    },
+  ],
+  hist: [],
+  pr: {},
+};
 
 export default function App() {
-  const [days, setDays] = useState(['Trénink A', 'Trénink B', 'Nohy']);
-  const [selectedDay, setSelectedDay] = useState('Trénink A');
-  const [exercises, setExercises] = useState([]);
+  const [data, setData] = useState(INIT);
+  const [tab, setTab] = useState('w');
+  const [dayId, setDayId] = useState('d1');
+  const [addDayOpen, setAddDayOpen] = useState(false);
+  const [newDay, setNewDay] = useState('');
+  const [editDay, setEditDay] = useState(false);
+  const [dayText, setDayText] = useState('');
+  const [exName, setExName] = useState('');
+  const [exNote, setExNote] = useState('');
+  const [sec, setSec] = useState(90);
+  const [run, setRun] = useState(false);
+  const [targetW, setTargetW] = useState('80');
+  const [barW, setBarW] = useState(20);
 
-  const [name, setName] = useState('');
-  const [weight, setWeight] = useState('');
-  const [reps, setReps] = useState('');
-
-  // Stopky na pauzu
-  const [seconds, setSeconds] = useState(0);
-  const [timerRunning, setTimerRunning] = useState(false);
-
-  // Načtení uložených dat při spuštění (offline)
   useEffect(() => {
-    loadData();
+    AsyncStorage.getItem(KEY).then((s) => {
+      if (s) {
+        const p = JSON.parse(s);
+        setData(p);
+        if (p.days && p.days[0]) setDayId(p.days[0].id);
+      }
+    });
   }, []);
 
-  // Uložení dat při každé změně
-  useEffect(() => {
-    saveData();
-  }, [exercises, days]);
-
-  // Časovač stopek
-  useEffect(() => {
-    let interval = null;
-    if (timerRunning) {
-      interval = setInterval(() => {
-        setSeconds((prev) => prev + 1);
-      }, 1000);
-    } else {
-      clearInterval(interval);
-    }
-    return () => clearInterval(interval);
-  }, [timerRunning]);
-
-  const loadData = async () => {
-    try {
-      const json = await AsyncStorage.getItem(STORAGE_KEY);
-      if (json !== null) {
-        const parsed = JSON.parse(json);
-        if (parsed.exercises) setExercises(parsed.exercises);
-        if (parsed.days) setDays(parsed.days);
-      }
-    } catch (e) {
-      console.log('Chyba načítání', e);
-    }
+  const save = (u) => {
+    setData(u);
+    AsyncStorage.setItem(KEY, JSON.stringify(u));
   };
 
-  const saveData = async () => {
-    try {
-      const data = JSON.stringify({ exercises, days });
-      await AsyncStorage.setItem(STORAGE_KEY, data);
-    } catch (e) {
-      console.log('Chyba ukládání', e);
-    }
-  };
-
-  const addExercise = () => {
-    if (!name.trim()) {
-      Alert.alert('Chybí název', 'Zadej prosím název cviku.');
+  useEffect(() => {
+    if (!run) return;
+    if (sec <= 0) {
+      setRun(false);
+      Vibration.vibrate([0, 500, 200, 500]);
+      Alert.alert('Pauza skončila! 💪', 'Jdeme na další sérii.');
       return;
     }
-    const newExercise = {
-      id: Date.now().toString(),
-      day: selectedDay,
-      name: name.trim(),
-      weight: weight.trim() || '0',
-      reps: reps.trim() || '10',
-      setsDone: 0,
+    const t = setInterval(() => setSec((s) => s - 1), 1000);
+    return () => clearInterval(t);
+  }, [run, sec]);
+
+  const day = data.days.find((d) => d.id === dayId) || data.days[0];
+  const fmt = (s) => `${Math.floor(s / 60)}:${s % 60 < 10 ? '0' : ''}${s % 60}`;
+
+  const createDay = () => {
+    if (!newDay.trim()) return;
+    const d = { id: 'd' + Date.now(), name: newDay.trim(), exs: [] };
+    save({ ...data, days: [...data.days, d] });
+    setDayId(d.id);
+    setNewDay('');
+    setAddDayOpen(false);
+  };
+
+  const renameDay = () => {
+    if (!dayText.trim()) return;
+    save({
+      ...data,
+      days: data.days.map((d) =>
+        d.id === day.id ? { ...d, name: dayText.trim() } : d
+      ),
+    });
+    setEditDay(false);
+  };
+
+  const delDay = () => {
+    if (data.days.length <= 1) {
+      Alert.alert('Chyba', 'Musí zůstat alespoň 1 den.');
+      return;
+    }
+    const rem = data.days.filter((d) => d.id !== day.id);
+    save({ ...data, days: rem });
+    setDayId(rem[0].id);
+  };
+
+  const addEx = () => {
+    if (!exName.trim()) return;
+    const e = {
+      id: 'e' + Date.now(),
+      name: exName.trim(),
+      note: exNote.trim(),
+      sets: [{ id: 's' + Date.now(), w: 20, r: 10, ok: false }],
     };
-    setExercises([newExercise, ...exercises]);
-    setName('');
-    setWeight('');
-    setReps('');
+    save({
+      ...data,
+      days: data.days.map((d) =>
+        d.id === day.id ? { ...d, exs: [...d.exs, e] } : d
+      ),
+    });
+    setExName('');
+    setExNote('');
   };
 
-  const incrementSet = (id) => {
-    setExercises(
-      exercises.map((ex) =>
-        ex.id === id ? { ...ex, setsDone: ex.setsDone + 1 } : ex
-      )
+  const delEx = (eid) =>
+    save({
+      ...data,
+      days: data.days.map((d) =>
+        d.id === day.id ? { ...d, exs: d.exs.filter((e) => e.id !== eid) } : d
+      ),
+    });
+
+  const addSet = (eid) =>
+    save({
+      ...data,
+      days: data.days.map((d) =>
+        d.id !== day.id
+          ? d
+          : {
+              ...d,
+              exs: d.exs.map((e) => {
+                if (e.id !== eid) return e;
+                const last = e.sets[e.sets.length - 1] || { w: 20, r: 10 };
+                return {
+                  ...e,
+                  sets: [
+                    ...e.sets,
+                    {
+                      id: 's' + Date.now() + Math.random(),
+                      w: last.w,
+                      r: last.r,
+                      ok: false,
+                    },
+                  ],
+                };
+              }),
+            }
+      ),
+    });
+
+  const delSet = (eid, sid) =>
+    save({
+      ...data,
+      days: data.days.map((d) =>
+        d.id !== day.id
+          ? d
+          : {
+              ...d,
+              exs: d.exs.map((e) =>
+                e.id === eid
+                  ? { ...e, sets: e.sets.filter((s) => s.id !== sid) }
+                  : e
+              ),
+            }
+      ),
+    });
+
+  const updSet = (eid, sid, f, val, delta) => {
+    let prHit = null;
+    const uDays = data.days.map((d) =>
+      d.id !== day.id
+        ? d
+        : {
+            ...d,
+            exs: d.exs.map((e) =>
+              e.id !== eid
+                ? e
+                : {
+                    ...e,
+                    sets: e.sets.map((s) => {
+                      if (s.id !== sid) return s;
+                      const nv = delta ? Math.max(0, s[f] + val) : val;
+                      const ns = { ...s, [f]: nv };
+                      if (
+                        f === 'ok' &&
+                        nv === true &&
+                        ns.w > (data.pr[e.name.toLowerCase()] || 0)
+                      ) {
+                        prHit = {
+                          k: e.name.toLowerCase(),
+                          name: e.name,
+                          w: ns.w,
+                        };
+                      }
+                      return ns;
+                    }),
+                  }
+            ),
+          }
     );
-    // Automaticky spustí stopky na pauzu po dokončení série
-    setSeconds(0);
-    setTimerRunning(true);
+    const uPr = { ...data.pr };
+    if (prHit) {
+      uPr[prHit.k] = prHit.w;
+      Alert.alert('🏆 NOVÝ REKORD!', `${prHit.name}: ${prHit.w} kg!`);
+    }
+    save({ ...data, days: uDays, pr: uPr });
   };
 
-  const resetSets = (id) => {
-    setExercises(
-      exercises.map((ex) => (ex.id === id ? { ...ex, setsDone: 0 } : ex))
+  const finish = () => {
+    const doneEx = day.exs
+      .map((e) => ({ name: e.name, sets: e.sets.filter((s) => s.ok) }))
+      .filter((e) => e.sets.length > 0);
+    if (!doneEx.length) {
+      Alert.alert('Nic není hotovo', 'Odškrtni si (✓) alespoň jednu sérii.');
+      return;
+    }
+    const vol = doneEx.reduce(
+      (a, e) => a + e.sets.reduce((b, s) => b + s.w * s.r, 0),
+      0
     );
+    const n = new Date();
+    const dt = `${n.getDate()}.${n.getMonth() + 1}.${n.getFullYear()}`;
+    const reset = data.days.map((d) =>
+      d.id === day.id
+        ? {
+            ...d,
+            exs: d.exs.map((e) => ({
+              ...e,
+              sets: e.sets.map((s) => ({ ...s, ok: false })),
+            })),
+          }
+        : d
+    );
+    save({
+      ...data,
+      days: reset,
+      hist: [
+        { id: 'h' + Date.now(), dt, day: day.name, vol, exs: doneEx },
+        ...data.hist,
+      ],
+    });
+    Alert.alert('Uloženo! 🔥', `Nazvedáno celkem ${vol} kg.`);
   };
 
-  const deleteExercise = (id) => {
-    setExercises(exercises.filter((ex) => ex.id !== id));
+  const getPlates = () => {
+    let rem = ((parseFloat(targetW) || 0) - barW) / 2;
+    if (rem <= 0) return [];
+    const res = [];
+    for (let p of [25, 20, 15, 10, 5, 2.5, 1.25]) {
+      const c = Math.floor(rem / p);
+      if (c > 0) {
+        res.push({ p, c });
+        rem = Math.round((rem - c * p) * 100) / 100;
+      }
+    }
+    return res;
   };
-
-  const formatTime = (sec) => {
-    const mins = Math.floor(sec / 60);
-    const remSec = sec % 60;
-    return `${mins}:${remSec < 10 ? '0' : ''}${remSec}`;
-  };
-
-  const filteredExercises = exercises.filter((ex) => ex.day === selectedDay);
 
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Hlavička a stopky */}
-      <View style={styles.header}>
-        <Text style={styles.title}>TRENINK DAY</Text>
-        <View style={styles.timerBox}>
-          <Text style={styles.timerText}>Pauza: {formatTime(seconds)}</Text>
-          <TouchableOpacity
-            style={styles.timerBtn}
-            onPress={() => setTimerRunning(!timerRunning)}
-          >
-            <Text style={styles.timerBtnText}>
-              {timerRunning ? 'Stop' : 'Start'}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.timerBtn, { backgroundColor: '#444' }]}
-            onPress={() => {
-              setTimerRunning(false);
-              setSeconds(0);
-            }}
-          >
-            <Text style={styles.timerBtnText}>0:00</Text>
-          </TouchableOpacity>
-        </View>
+    <SafeAreaView style={st.box}>
+      <StatusBar barStyle="light-content" backgroundColor="#0D1117" />
+      <View style={st.hdr}>
+        <Text style={st.tit}>TRENINK DAY</Text>
+        <Text style={st.sub}>PRO OFFLINE</Text>
       </View>
 
-      {/* Výběr tréninkového dne */}
-      <View style={styles.daysRow}>
-        {days.map((day) => (
+      <View style={st.nav}>
+        {[
+          ['w', '🏋️ Trénink'],
+          ['h', `📅 Historie (${data.hist.length})`],
+          ['p', '⚖️ Kotouče'],
+        ].map(([k, lbl]) => (
           <TouchableOpacity
-            key={day}
-            style={[
-              styles.dayTab,
-              selectedDay === day && styles.dayTabActive,
-            ]}
-            onPress={() => setSelectedDay(day)}
+            key={k}
+            style={[st.nBtn, tab === k && st.nAct]}
+            onPress={() => setTab(k)}
           >
-            <Text
-              style={[
-                styles.dayTabText,
-                selectedDay === day && styles.dayTabTextActive,
-              ]}
-            >
-              {day}
-            </Text>
+            <Text style={[st.nTxt, tab === k && { color: '#FFF' }]}>{lbl}</Text>
           </TouchableOpacity>
         ))}
       </View>
 
-      {/* Formulář pro přidání cviku */}
-      <View style={styles.form}>
-        <TextInput
-          style={styles.input}
-          placeholder="Název cviku (např. Benchpress)"
-          placeholderTextColor="#888"
-          value={name}
-          onChangeText={setName}
-        />
-        <View style={styles.rowInputs}>
-          <TextInput
-            style={[styles.input, styles.halfInput]}
-            placeholder="Váha (kg)"
-            placeholderTextColor="#888"
-            keyboardType="numeric"
-            value={weight}
-            onChangeText={setWeight}
-          />
-          <TextInput
-            style={[styles.input, styles.halfInput]}
-            placeholder="Opakování"
-            placeholderTextColor="#888"
-            keyboardType="numeric"
-            value={reps}
-            onChangeText={setReps}
-          />
-        </View>
-        <TouchableOpacity style={styles.addBtn} onPress={addExercise}>
-          <Text style={styles.addBtnText}>+ Přidat cvik do {selectedDay}</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Seznam cviků */}
-      <ScrollView style={styles.list}>
-        {filteredExercises.length === 0 ? (
-          <Text style={styles.emptyText}>
-            Zatím tu nemáš žádné cviky pro {selectedDay}. Přidej první nahoře!
-          </Text>
-        ) : (
-          filteredExercises.map((ex) => (
-            <View key={ex.id} style={styles.card}>
-              <View style={styles.cardInfo}>
-                <Text style={styles.cardTitle}>{ex.name}</Text>
-                <Text style={styles.cardSub}>
-                  {ex.weight} kg × {ex.reps} opakování
-                </Text>
-                <Text style={styles.setsCount}>
-                  Hotové série: {ex.setsDone}
-                </Text>
-              </View>
-
-              <View style={styles.cardActions}>
+      {tab === 'w' && (
+        <ScrollView style={st.pad} contentContainerStyle={{ paddingBottom: 40 }}>
+          <View style={st.card}>
+            <View style={st.rowBetween}>
+              <Text style={st.muted}>⏱️ PAUZA</Text>
+              <Text style={st.time}>{fmt(sec)}</Text>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+              {[60, 90, 120].map((s) => (
                 <TouchableOpacity
-                  style={styles.setBtn}
-                  onPress={() => incrementSet(ex.id)}
+                  key={s}
+                  style={st.pBtn}
+                  onPress={() => {
+                    setSec(s);
+                    setRun(true);
+                  }}
                 >
-                  <Text style={styles.setBtnText}>+1 série</Text>
+                  <Text style={st.txt}>{s}s</Text>
                 </TouchableOpacity>
+              ))}
+              <TouchableOpacity
+                style={[
+                  st.cBtn,
+                  { backgroundColor: run ? '#DA3633' : '#238636' },
+                ]}
+                onPress={() => setRun(!run)}
+              >
+                <Text style={st.bTxt}>{run ? 'Stop' : 'Start'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
 
-                <View style={styles.smallActions}>
-                  <TouchableOpacity onPress={() => resetSets(ex.id)}>
-                    <Text style={styles.resetText}>Reset</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ marginBottom: 12 }}
+          >
+            {data.days.map((d) => (
+              <TouchableOpacity
+                key={d.id}
+                style={[st.chip, dayId === d.id && st.chipAct]}
+                onPress={() => {
+                  setDayId(d.id);
+                  setEditDay(false);
+                }}
+              >
+                <Text style={st.bTxt}>{d.name}</Text>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity
+              style={[st.chip, { borderColor: '#3FB950' }]}
+              onPress={() => setAddDayOpen(!addDayOpen)}
+            >
+              <Text style={{ color: '#3FB950', fontWeight: '700' }}>+ Den</Text>
+            </TouchableOpacity>
+          </ScrollView>
+
+          {addDayOpen && (
+            <View style={st.card}>
+              <TextInput
+                style={st.inp}
+                placeholder="Název dne..."
+                placeholderTextColor="#8B949E"
+                value={newDay}
+                onChangeText={setNewDay}
+              />
+              <TouchableOpacity style={st.gBtn} onPress={createDay}>
+                <Text style={st.bTxt}>Vytvořit den</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          <View style={[st.rowBetween, { marginBottom: 10 }]}>
+            {editDay ? (
+              <View style={{ flex: 1, flexDirection: 'row', gap: 8 }}>
+                <TextInput
+                  style={[st.inp, { flex: 1, marginBottom: 0 }]}
+                  value={dayText}
+                  onChangeText={setDayText}
+                />
+                <TouchableOpacity style={st.gBtn} onPress={renameDay}>
+                  <Text style={st.bTxt}>OK</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <>
+                <Text style={st.secTit}>{day.name}</Text>
+                <View style={{ flexDirection: 'row', gap: 12 }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setDayText(day.name);
+                      setEditDay(true);
+                    }}
+                  >
+                    <Text style={{ color: '#58A6FF' }}>✏️ Název</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity onPress={() => deleteExercise(ex.id)}>
-                    <Text style={styles.deleteText}>Smazat</Text>
+                  <TouchableOpacity onPress={delDay}>
+                    <Text style={{ color: '#F85149' }}>🗑️</Text>
                   </TouchableOpacity>
                 </View>
+              </>
+            )}
+          </View>
+
+          {day.exs.map((e) => (
+            <View key={e.id} style={st.card}>
+              <View style={st.rowBetween}>
+                <View style={{ flex: 1 }}>
+                  <Text style={st.exTit}>{e.name}</Text>
+                  {e.note ? <Text style={st.muted}>📝 {e.note}</Text> : null}
+                  {data.pr[e.name.toLowerCase()] ? (
+                    <Text style={st.pr}>
+                      🏆 Rekord: {data.pr[e.name.toLowerCase()]} kg
+                    </Text>
+                  ) : null}
+                </View>
+                <TouchableOpacity onPress={() => delEx(e.id)}>
+                  <Text style={{ color: '#F85149', fontSize: 16 }}>✕</Text>
+                </TouchableOpacity>
               </View>
+
+              {e.sets.map((s, i) => (
+                <View key={s.id} style={[st.sRow, s.ok && st.sRowOk]}>
+                  <Text style={st.muted}>{i + 1}.</Text>
+                  <View style={st.step}>
+                    <TouchableOpacity
+                      style={st.sBtn}
+                      onPress={() => updSet(e.id, s.id, 'w', -2.5, true)}
+                    >
+                      <Text style={st.bTxt}>-</Text>
+                    </TouchableOpacity>
+                    <Text style={st.val}>{s.w} kg</Text>
+                    <TouchableOpacity
+                      style={st.sBtn}
+                      onPress={() => updSet(e.id, s.id, 'w', 2.5, true)}
+                    >
+                      <Text style={st.bTxt}>+</Text>
+                    </TouchableOpacity>
+                  </View>
+                  <View style={st.step}>
+                    <TouchableOpacity
+                      style={st.sBtn}
+                      onPress={() => updSet(e.id, s.id, 'r', -1, true)}
+                    >
+                      <Text style={st.bTxt}>-</Text>
+                    </TouchableOpacity>
+                    <Text style={st.val}>{s.r}x</Text>
+                    <TouchableOpacity
+                      style={st.sBtn}
+                      onPress={() => updSet(e.id, s.id, 'r', 1, true)}
+                    >
+                      <Text style={st.bTxt}>+</Text>
+                    </TouchableOpacity>
+                  </View>
+                  <TouchableOpacity
+                    style={[st.chk, s.ok && st.chkOk]}
+                    onPress={() => updSet(e.id, s.id, 'ok', !s.ok, false)}
+                  >
+                    <Text style={st.bTxt}>{s.ok ? '✓' : ''}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => delSet(e.id, s.id)}>
+                    <Text style={st.muted}>−</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
+              <TouchableOpacity style={st.addS} onPress={() => addSet(e.id)}>
+                <Text style={{ color: '#58A6FF', fontWeight: '700' }}>
+                  + Série
+                </Text>
+              </TouchableOpacity>
             </View>
-          ))
-        )}
-      </ScrollView>
+          ))}
+
+          <View style={st.card}>
+            <Text style={[st.txt, { marginBottom: 8 }]}>Přidat nový cvik</Text>
+            <TextInput
+              style={st.inp}
+              placeholder="Název cviku..."
+              placeholderTextColor="#8B949E"
+              value={exName}
+              onChangeText={setExName}
+            />
+            <TextInput
+              style={st.inp}
+              placeholder="Poznámka (úchop, lavice)..."
+              placeholderTextColor="#8B949E"
+              value={exNote}
+              onChangeText={setExNote}
+            />
+            <TouchableOpacity style={st.gBtn} onPress={addEx}>
+              <Text style={st.bTxt}>+ Přidat cvik</Text>
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity style={st.finBtn} onPress={finish}>
+            <Text style={st.bTxt}>🏁 ULOŽIT DNEŠNÍ TRÉNINK</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      )}
+
+      {tab === 'h' && (
+        <ScrollView style={st.pad} contentContainerStyle={{ paddingBottom: 40 }}>
+          <Text style={[st.secTit, { marginBottom: 8 }]}>🏆 Osobní rekordy</Text>
+          {Object.keys(data.pr).length === 0 ? (
+            <Text style={st.muted}>
+              Odškrtni sérii (✓) pro uložení rekordu.
+            </Text>
+          ) : (
+            Object.entries(data.pr).map(([k, w]) => (
+              <View
+                key={k}
+                style={[st.card, st.rowBetween, { borderColor: '#D29922' }]}
+              >
+                <Text style={st.txt}>{k.toUpperCase()}</Text>
+                <Text style={st.pr}>{w} kg</Text>
+              </View>
+            ))
+          )}
+
+          <Text style={[st.secTit, { marginTop: 14, marginBottom: 8 }]}>
+            📅 Historie
+          </Text>
+          {data.hist.length === 0 ? (
+            <Text style={st.muted}>Zatím žádný uložený trénink.</Text>
+          ) : (
+            data.hist.map((h) => (
+              <View key={h.id} style={st.card}>
+                <View style={st.rowBetween}>
+                  <Text style={{ color: '#3FB950', fontWeight: '800' }}>
+                    {h.day}
+                  </Text>
+                  <Text style={st.muted}>{h.dt}</Text>
+                </View>
+                <Text style={{ color: '#58A6FF', marginVertical: 4 }}>
+                  Objem: {h.vol} kg
+                </Text>
+                {h.exs.map((e, i) => (
+                  <Text key={i} style={st.txt}>
+                    • {e.name}:{' '}
+                    {e.sets.map((s) => `${s.w}kg×${s.r}`).join(', ')}
+                  </Text>
+                ))}
+              </View>
+            ))
+          )}
+        </ScrollView>
+      )}
+
+      {tab === 'p' && (
+        <ScrollView style={st.pad}>
+          <Text style={[st.secTit, { marginBottom: 10 }]}>
+            ⚖️ Kalkulačka kotoučů
+          </Text>
+          <View style={st.card}>
+            <Text style={st.muted}>Cílová váha celkem (kg):</Text>
+            <TextInput
+              style={[
+                st.inp,
+                {
+                  fontSize: 22,
+                  fontWeight: '800',
+                  textAlign: 'center',
+                  marginTop: 6,
+                },
+              ]}
+              keyboardType="numeric"
+              value={targetW}
+              onChangeText={setTargetW}
+            />
+            <Text style={st.muted}>Váha osy:</Text>
+            <View style={{ flexDirection: 'row', gap: 8, marginVertical: 8 }}>
+              {[20, 15, 10].map((w) => (
+                <TouchableOpacity
+                  key={w}
+                  style={[st.pBtn, barW === w && st.nAct, { flex: 1 }]}
+                  onPress={() => setBarW(w)}
+                >
+                  <Text style={st.bTxt}>{w} kg</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={[st.txt, { marginVertical: 6 }]}>
+              Nalož na KAŽDOU stranu osy:
+            </Text>
+            {getPlates().length === 0 ? (
+              <Text style={st.muted}>Zadej váhu vyšší než osa.</Text>
+            ) : (
+              getPlates().map((x, i) => (
+                <View key={i} style={[st.sRow, st.rowBetween]}>
+                  <Text style={st.txt}>{x.p} kg kotouč</Text>
+                  <Text style={{ color: '#3FB950', fontWeight: '800' }}>
+                    {x.c}× na stranu
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        </ScrollView>
+      )}
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#121212',
-    paddingTop: 35,
-    paddingHorizontal: 15,
-  },
-  header: {
+const st = StyleSheet.create({
+  box: { flex: 1, backgroundColor: '#0D1117' },
+  hdr: {
+    padding: 14,
+    backgroundColor: '#161B22',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 15,
   },
-  title: {
-    color: '#00E676',
-    fontSize: 22,
-    fontWeight: 'bold',
+  tit: { color: '#3FB950', fontSize: 20, fontWeight: '900' },
+  sub: { color: '#8B949E', fontSize: 11, fontWeight: '700' },
+  nav: { flexDirection: 'row', backgroundColor: '#161B22', padding: 6, gap: 6 },
+  nBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignItems: 'center',
+    backgroundColor: '#21262D',
   },
-  timerBox: {
+  nAct: { backgroundColor: '#238636' },
+  nTxt: { color: '#8B949E', fontWeight: '700', fontSize: 12 },
+  pad: { flex: 1, padding: 12 },
+  card: {
+    backgroundColor: '#161B22',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#30363D',
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  time: { color: '#58A6FF', fontSize: 26, fontWeight: '900' },
+  pBtn: {
+    backgroundColor: '#21262D',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  cBtn: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+  chip: {
+    backgroundColor: '#21262D',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    marginRight: 8,
+    borderWidth: 1,
+    borderColor: '#30363D',
+  },
+  chipAct: { backgroundColor: '#1F6FEB', borderColor: '#58A6FF' },
+  secTit: { color: '#F0F6FC', fontSize: 18, fontWeight: '800' },
+  exTit: { color: '#F0F6FC', fontSize: 16, fontWeight: '800' },
+  pr: { color: '#D29922', fontWeight: '700', fontSize: 13 },
+  sRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1E1E1E',
+    justifyContent: 'space-between',
+    backgroundColor: '#0D1117',
     padding: 6,
     borderRadius: 8,
+    marginTop: 6,
   },
-  timerText: {
-    color: '#FFF',
-    fontWeight: 'bold',
-    marginRight: 8,
-  },
-  timerBtn: {
-    backgroundColor: '#00E676',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 5,
-    marginLeft: 4,
-  },
-  timerBtnText: {
-    color: '#000',
-    fontWeight: 'bold',
-    fontSize: 12,
-  },
-  daysRow: {
-    flexDirection: 'row',
-    marginBottom: 15,
-    justifyContent: 'space-between',
-  },
-  dayTab: {
-    flex: 1,
-    paddingVertical: 10,
-    backgroundColor: '#1E1E1E',
-    marginHorizontal: 3,
-    borderRadius: 8,
+  sRowOk: { backgroundColor: '#12261E', borderColor: '#238636', borderWidth: 1 },
+  step: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  sBtn: {
+    backgroundColor: '#21262D',
+    width: 28,
+    height: 28,
+    borderRadius: 6,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  dayTabActive: {
-    backgroundColor: '#00E676',
-  },
-  dayTabText: {
-    color: '#AAA',
-    fontWeight: 'bold',
-  },
-  dayTabTextActive: {
-    color: '#000',
-  },
-  form: {
-    backgroundColor: '#1E1E1E',
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 15,
-  },
-  input: {
-    backgroundColor: '#2C2C2C',
-    color: '#FFF',
-    padding: 10,
-    borderRadius: 8,
-    marginBottom: 8,
-    fontSize: 15,
-  },
-  rowInputs: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  halfInput: {
-    width: '48%',
-  },
-  addBtn: {
-    backgroundColor: '#00E676',
-    padding: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  addBtnText: {
-    color: '#000',
-    fontWeight: 'bold',
-    fontSize: 16,
-  },
-  list: {
-    flex: 1,
-  },
-  emptyText: {
-    color: '#777',
+  val: {
+    color: '#F0F6FC',
+    fontWeight: '700',
+    minWidth: 50,
     textAlign: 'center',
-    marginTop: 30,
-    fontSize: 15,
+    fontSize: 13,
   },
-  card: {
-    backgroundColor: '#1E1E1E',
-    padding: 14,
-    borderRadius: 10,
-    marginBottom: 10,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  chk: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: '#30363D',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chkOk: { backgroundColor: '#238636', borderColor: '#3FB950' },
+  addS: {
+    marginTop: 8,
+    paddingVertical: 6,
+    alignItems: 'center',
+    borderRadius: 6,
+    backgroundColor: '#21262D',
+  },
+  inp: {
+    backgroundColor: '#0D1117',
+    color: '#F0F6FC',
+    borderWidth: 1,
+    borderColor: '#30363D',
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 8,
+  },
+  gBtn: {
+    backgroundColor: '#238636',
+    padding: 12,
+    borderRadius: 8,
     alignItems: 'center',
   },
-  cardInfo: {
-    flex: 1,
-  },
-  cardTitle: {
-    color: '#FFF',
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  cardSub: {
-    color: '#BBB',
-    marginTop: 3,
-  },
-  setsCount: {
-    color: '#00E676',
-    fontWeight: 'bold',
-    marginTop: 5,
-  },
-  cardActions: {
-    alignItems: 'flex-end',
-  },
-  setBtn: {
-    backgroundColor: '#00E676',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 8,
-  },
-  setBtnText: {
-    color: '#000',
-    fontWeight: 'bold',
-  },
-  smallActions: {
-    flexDirection: 'row',
+  finBtn: {
+    backgroundColor: '#1F6FEB',
+    padding: 15,
+    borderRadius: 10,
+    alignItems: 'center',
     marginTop: 8,
   },
-  resetText: {
-    color: '#FFA726',
-    marginRight: 12,
-    fontSize: 13,     
-      },          
-    });
-
-  
+  txt: { color: '#C9D1D9', fontWeight: '600' },
+  bTxt: { color: '#FFFFFF', fontWeight: '800' },
+  muted: { color: '#8B949E', fontSize: 12 },
+});
